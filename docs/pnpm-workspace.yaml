@@ -1,0 +1,5 @@
+# Keep Pages installs in docs/ on the documentation lockfile.
+packages:
+  - '.'
+allowBuilds:
+  esbuild: false
