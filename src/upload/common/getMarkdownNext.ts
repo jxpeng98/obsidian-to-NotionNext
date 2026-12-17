@@ -1,43 +1,47 @@
-import { App, Notice } from "obsidian";
+import {SyncNoticeError} from "../../lang/syncNotice";
+import { App, TFile } from "obsidian";
 import { i18nConfig } from "../../lang/I18n";
 import { PluginSettings } from "../../ui/settingTabs";
 
 export async function getNowFileMarkdownContentNext(
     app: App,
     settings: PluginSettings,
+    file?: TFile,
+    sourceMarkdown?: string,
 ) {
-    const nowFile = app.workspace.getActiveFile();
+    const nowFile = file ?? app.workspace.getActiveFile();
     let emoji = '';
     let cover = '';
     let tags = [];
     let type = '';
     let slug = '';
     let stats = '';
-    let status = '';
+    const status = '';
     let category = '';
     let summary = '';
     let paword = '';
     let favicon = '';
     let datetime = '';
 
-    const FileCache = app.metadataCache.getFileCache(nowFile);
+    const FileCache = nowFile ? app.metadataCache.getFileCache(nowFile) : null;
+    const frontmatter = FileCache?.frontmatter || {};
     try {
-        emoji = FileCache.frontmatter.titleicon;
-        cover = FileCache.frontmatter.coverurl;
-        tags = FileCache.frontmatter.tags;
-        type = FileCache.frontmatter.type;
-        slug = FileCache.frontmatter.slug;
-        stats = FileCache.frontmatter.stats || FileCache.frontmatter.status;
-        category = FileCache.frontmatter.category;
-        summary = FileCache.frontmatter.summary;
-        paword = FileCache.frontmatter.password;
-        favicon = FileCache.frontmatter.icon;
-        datetime = FileCache.frontmatter.date;
+        emoji = frontmatter.titleicon;
+        cover = frontmatter.coverurl;
+        tags = frontmatter.tags;
+        type = frontmatter.type;
+        slug = frontmatter.slug;
+        stats = frontmatter.stats || frontmatter.status;
+        category = frontmatter.category;
+        summary = frontmatter.summary;
+        paword = frontmatter.password;
+        favicon = frontmatter.icon;
+        datetime = frontmatter.date;
     } catch (error) {
-        new Notice(i18nConfig["set-tags-fail"]);
+        throw new SyncNoticeError(i18nConfig["set-tags-fail"]);
     }
     if (nowFile) {
-        const markDownData = await nowFile.vault.read(nowFile);
+        const markDownData = sourceMarkdown ?? await nowFile.vault.read(nowFile);
         return {
             markDownData,
             nowFile,
@@ -54,7 +58,6 @@ export async function getNowFileMarkdownContentNext(
             datetime,
         };
     } else {
-        new Notice(i18nConfig["open-file"]);
-        return;
+        throw new SyncNoticeError(i18nConfig["open-file"]);
     }
 }

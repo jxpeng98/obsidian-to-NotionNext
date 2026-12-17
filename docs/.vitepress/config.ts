@@ -3,16 +3,21 @@ import { withSidebar } from 'vitepress-sidebar';
 
 // https://vitepress.dev/reference/site-config
 const vitePressOptions = {
-  title: "Obsidian to NotionNext",
+  title: "Share to NotionNext",
   description: "A plugin to share files to any Notion database using the Notion API.",
 
   themeConfig: {
+    // Root-level reports have no translated counterpart. Link to the two guides.
+    nav: [
+      { text: 'English', link: '/en/' },
+      { text: '简体中文', link: '/zh/' }
+    ],
     socialLinks: [
       { icon: 'github', link: 'https://github.com/jxpeng98/obsidian-to-NotionNext' }
     ]
   },
   locales: {
-    root: {
+    en: {
       label: 'English',
       lang: 'en',
       link: '/en/',

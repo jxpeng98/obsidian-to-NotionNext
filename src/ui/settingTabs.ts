@@ -1,11 +1,12 @@
-import { App, ButtonComponent, PluginSettingTab, Setting } from "obsidian";
+import { App, PluginSettingTab, Setting } from "obsidian";
 import { i18nConfig } from "../lang/I18n";
 import ObsidianSyncNotionPlugin from "../main";
 import { SettingModal } from "./settingModal";
 import { PreviewModal } from "./PreviewModal";
-import { EditModal } from "./EditModal";
+import {databaseFormats} from "./databaseForm";
 import { DeleteModal } from "./DeleteModal";
 import { DEFAULT_AUTO_SYNC_DATABASE_KEY } from "src/utils/frontmatter";
+import type { IncrementalSyncState } from "src/upload/sync/types";
 
 export interface PluginSettings {
 	NextButton: boolean;
@@ -15,9 +16,12 @@ export interface PluginSettings {
 	notionUser: string;
 	NotionLinkDisplay: boolean;
 	autoCopyNotionLink: boolean;
+	syncState: IncrementalSyncState;
 	autoSync: boolean;
 	autoSyncDelay: number;
 	autoSyncSuccessNotice: boolean;
+	manualSyncSuccessNotice: boolean;
+	debugLogging: boolean;
 	autoSyncFrontmatterKey: string;
 	proxy: string;
 	GeneralButton: boolean;
@@ -40,9 +44,11 @@ export interface DatabaseDetails {
 	abName: string;
 	notionAPI: string;
 	databaseID: string;
+	dataSourceID?: string;
 	tagButton: boolean;
 	customTitleButton: boolean;
 	customTitleName: string;
+	schema?: {databaseID:string; sourceID:string; format:string; fields: {local:string;name:string;id:string;type:string}[]};
 	customProperties: { customName: string, customType: string, index: number }[];
 	// customValues: string;
 	saved: boolean;
@@ -56,9 +62,12 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 	notionUser: "",
 	NotionLinkDisplay: true,
 	autoCopyNotionLink: true,
+	syncState: {version: 1, pages: {}},
 	autoSync: false,
 	autoSyncDelay: 5,
 	autoSyncSuccessNotice: false,
+	manualSyncSuccessNotice: true,
+	debugLogging: false,
 	autoSyncFrontmatterKey: DEFAULT_AUTO_SYNC_DATABASE_KEY,
 	proxy: "",
 	GeneralButton: true,
@@ -77,7 +86,6 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 
 export class ObsidianSettingTab extends PluginSettingTab {
 	plugin: ObsidianSyncNotionPlugin;
-	databaseEl: HTMLDivElement;
 	autoSyncDelayContainer: HTMLElement | null = null;
 
 	constructor(app: App, plugin: ObsidianSyncNotionPlugin) {
@@ -90,6 +98,24 @@ export class ObsidianSettingTab extends PluginSettingTab {
 
 		containerEl.empty();
 
+		const databases = Object.values(this.plugin.settings.databaseDetails);
+		containerEl.createEl("h2", {text: databases.length ? i18nConfig.DatabaseList : i18nConfig.SetupTitle});
+		new Setting(containerEl)
+			.setDesc(databases.length ? i18nConfig.AddNewDatabaseDesc : i18nConfig.SetupGuide)
+			.addButton(button => button.setButtonText(i18nConfig.AddNewDatabase).setCta()
+				.onClick(() => new SettingModal(this.app, this.plugin, this).open()));
+		for (const db of databases) {
+			new Setting(containerEl)
+				.setName(`${db.fullName} (${db.abName})`)
+				.setDesc(databaseFormats()[db.format] ?? db.format)
+				.addExtraButton(button => button.setTooltip(i18nConfig.Preview).setIcon("eye")
+					.onClick(() => new PreviewModal(this.app, db).open()))
+				.addExtraButton(button => button.setTooltip(i18nConfig.EditDatabase).setIcon("pencil")
+					.onClick(() => new SettingModal(this.app, this.plugin, this, db).open()))
+				.addExtraButton(button => button.setTooltip(i18nConfig.DeleteDatabase).setIcon("trash")
+					.onClick(() => new DeleteModal(this.app, this.plugin, this, db).open()));
+		}
+
 		// General Settings
 		containerEl.createEl('h2', { text: i18nConfig.GeneralSetting });
 
@@ -101,16 +127,9 @@ export class ObsidianSettingTab extends PluginSettingTab {
 
 		this.createSettingEl(containerEl, i18nConfig.AutoCopyNotionLink, i18nConfig.AutoCopyNotionLinkDesc, 'toggle', i18nConfig.AutoCopyNotionLink, this.plugin.settings.autoCopyNotionLink, 'autoCopyNotionLink')
 
+		new Setting(containerEl).setName(i18nConfig.IncrementalSync).setDesc(i18nConfig.IncrementalSyncDesc)
+
 		this.createSettingEl(containerEl, i18nConfig.AutoSync, i18nConfig.AutoSyncDesc, 'toggle', i18nConfig.AutoSync, this.plugin.settings.autoSync, 'autoSync')
-		this.createSettingEl(
-			containerEl,
-			i18nConfig.AutoSyncSuccessNotice,
-			i18nConfig.AutoSyncSuccessNoticeDesc,
-			'toggle',
-			i18nConfig.AutoSyncSuccessNotice,
-			this.plugin.settings.autoSyncSuccessNotice,
-			'autoSyncSuccessNotice'
-		)
 
 		new Setting(containerEl)
 			.setName(i18nConfig.AutoSyncFrontmatterKey)
@@ -148,56 +167,17 @@ export class ObsidianSettingTab extends PluginSettingTab {
 					})
 			);
 
+		containerEl.createEl("h2", {text: i18nConfig.SyncFeedback});
+		for (const [key, name, desc] of [
+			["manualSyncSuccessNotice", i18nConfig.ManualSyncSuccessNotice, i18nConfig.ManualSyncSuccessNoticeDesc],
+			["autoSyncSuccessNotice", i18nConfig.AutoSyncSuccessNotice, i18nConfig.AutoSyncSuccessNoticeDesc],
+			["debugLogging", i18nConfig.DebugLogging, i18nConfig.DebugLoggingDesc],
+		]) {
+			this.createSettingEl(containerEl, name, desc, "toggle", name, this.plugin.settings[key], key);
+		}
+
 		// Set initial visibility
 		this.updateAutoSyncDelayVisibility();
-
-
-		// add new button
-		new Setting(containerEl)
-			.setName(i18nConfig.AddNewDatabase)
-			.setDesc(i18nConfig.AddNewDatabaseDesc)
-			.addButton((button: ButtonComponent): ButtonComponent => {
-				return button
-					.setTooltip(i18nConfig.AddNewDatabaseTooltip)
-					.setIcon("plus")
-					.onClick(async () => {
-						let modal = new SettingModal(this.app, this.plugin, this);
-
-						modal.onClose = () => {
-							if (modal.data.saved) {
-								const dbDetails = {
-									format: modal.data.databaseFormat,
-									fullName: modal.data.databaseFullName,
-									abName: modal.data.databaseAbbreviateName,
-									notionAPI: modal.data.notionAPI,
-									databaseID: modal.data.databaseID,
-									tagButton: modal.data.tagButton,
-									customTitleButton: modal.data.customTitleButton,
-									customTitleName: modal.data.customTitleName,
-									customProperties: modal.data.customProperties,
-									// customValues: modal.data.customValues,
-									saved: modal.data.saved,
-								}
-
-								this.plugin.addDatabaseDetails(dbDetails);
-
-								this.plugin.commands.updateCommand();
-
-								this.display()
-							}
-						}
-
-						modal.open();
-					});
-			});
-
-		// new section to display all created database
-		containerEl.createEl('h2', { text: "Database List" });
-
-		this.databaseEl = containerEl.createDiv('database-list');
-		// list all created database
-		this.showDatabase();
-
 	}
 
 	// create a function to create a div with a style for pop over elements
@@ -248,7 +228,6 @@ export class ObsidianSettingTab extends PluginSettingTab {
 						.onChange(async (value) => {
 							this.plugin.settings[settingsKey] = value; // Update the plugin settings directly
 							await this.plugin.saveSettings();
-							await this.plugin.commands.updateCommand();
 
 							// If autoSync setting changed, update the listener and visibility
 							if (settingsKey === 'autoSync') {
@@ -268,115 +247,8 @@ export class ObsidianSettingTab extends PluginSettingTab {
 						.onChange(async (value) => {
 							this.plugin.settings[settingsKey] = value; // Update the plugin settings directly
 							await this.plugin.saveSettings();
-							await this.plugin.commands.updateCommand();
 						})
 				);
-		}
-	}
-
-	// function to show all the database details
-	showDatabase() {
-		this.databaseEl.empty();
-
-		for (let key in this.plugin.settings.databaseDetails) {
-			let dbDetails = this.plugin.settings.databaseDetails[key];
-
-			const databaseDiv = this.databaseEl.createDiv('database-div');
-
-			let settingEl = new Setting(databaseDiv)
-				.setName(`${dbDetails.fullName} (${dbDetails.abName})`)
-				.setDesc(dbDetails.format)
-
-
-			// add a button for preview data
-			settingEl
-				.addButton((button: ButtonComponent): ButtonComponent => {
-					return button
-						.setTooltip("Preview Database")
-						.setIcon("eye")
-						.onClick(async () => {
-							let modal = new PreviewModal(this.app, this.plugin, this, dbDetails);
-
-							modal.open();
-						});
-				});
-
-			// add a button for edit data
-			settingEl
-				.addButton((button: ButtonComponent): ButtonComponent => {
-					return button
-						.setTooltip("Edit Database")
-						.setIcon("pencil")
-						.onClick(async () => {
-							let modal = new EditModal(this.app, this.plugin, this, dbDetails);
-
-							modal.onClose = () => {
-								if (modal.dataTemp.savedTempInd) {
-									const dbDetailsNew: DatabaseDetails = {
-										format: modal.dataTemp.databaseFormatTemp,
-										fullName: modal.dataTemp.databaseFullNameTemp,
-										abName: modal.dataTemp.databaseAbbreviateNameTemp,
-										notionAPI: modal.dataTemp.notionAPITemp,
-										databaseID: modal.dataTemp.databaseIDTemp,
-										tagButton: modal.dataTemp.tagButtonTemp,
-										customTitleButton: modal.dataTemp.customTitleButtonTemp,
-										customTitleName: modal.dataTemp.customTitleNameTemp,
-										customProperties: modal.dataTemp.customPropertiesTemp,
-										// customValues: modal.data.customValues,
-										saved: modal.dataTemp.savedTemp,
-									}
-
-									const dbDetailsPrev: DatabaseDetails = {
-										format: modal.dataPrev.databaseFormatPrev,
-										fullName: modal.dataPrev.databaseFullNamePrev,
-										abName: modal.dataPrev.databaseAbbreviateNamePrev,
-										notionAPI: modal.dataPrev.notionAPIPrev,
-										databaseID: modal.dataPrev.databaseIDPrev,
-										tagButton: modal.dataPrev.tagButtonPrev,
-										customTitleButton: modal.dataPrev.customTitleButtonPrev,
-										customTitleName: modal.dataPrev.customTitleNamePrev,
-										customProperties: modal.dataPrev.customPropertiesPrev,
-										// customValues: modal.data.customValues,
-										saved: modal.dataPrev.savedPrev,
-									}
-
-									this.plugin.deleteDatabaseDetails(dbDetailsPrev);
-									this.plugin.updateDatabaseDetails(dbDetailsNew);
-
-									this.plugin.commands.updateCommand();
-
-									this.display()
-								}
-							}
-
-							modal.open();
-						});
-				});
-
-			settingEl
-				.addButton((button: ButtonComponent): ButtonComponent => {
-					return button
-						.setTooltip("Delete Database")
-						.setIcon("trash")
-						.onClick(async () => {
-							let modal = new DeleteModal(this.app, this.plugin, this, dbDetails);
-
-							modal.onClose = () => {
-								if (modal.data.deleted) {
-									this.plugin.deleteDatabaseDetails(dbDetails);
-
-									console.log(dbDetails.fullName + " deleted");
-
-									this.plugin.commands.updateCommand();
-
-									this.display()
-								}
-							}
-
-							modal.open();
-
-						});
-				});
 		}
 	}
 }

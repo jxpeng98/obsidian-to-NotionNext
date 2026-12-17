@@ -5,6 +5,15 @@ description: Guide to installing the Obsidian to NotionNext plugin
 
 # Installation
 
+## Upgrading to 2.9
+
+1. Check that Obsidian is at least 1.5.7. Pause auto sync, wait for pending writes and quit Obsidian. Back up your notes and the complete plugin folder, usually `.obsidian/plugins/share-to-notionnext/`. Keep the backup private because `data.json` may contain a token.
+2. For a manual upgrade, extract the ZIP and replace only `main.js` and `manifest.json`. Keep the folder, database abbreviations, note paths and state files intact. Earlier candidates also display `2.9.0`. If you installed one manually, download the stable ZIP and verify it against `SHA256SUMS`.
+3. On startup, the plugin moves embedded sync history into `sync-state.json`. If loading fails, keep the state file and its `.bak` backup, pause writes and check file permissions. Deleting sync history removes recovery information.
+4. Check the page ID and remote content of a linked test note, then sync it manually. Resume auto sync once the original link and content are correct. To roll back, save the latest copies from both sides, quit Obsidian and restore the pre-upgrade files together. A local rollback cannot undo writes to Notion.
+
+## First installation
+
 Once you have completed the previous section setup on the Notion side, you can install and configure the plugin in Obsidian.
 
 1. Open Obsidian's `Settings`.

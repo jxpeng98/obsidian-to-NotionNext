@@ -36,10 +36,6 @@ description: Obsidian to NotionNext 插件设置指南
 3. 点击数据库页面右上角的 `...` 菜单，进入 `Connections`，然后连接你刚刚创建的集成。
 ![connect-integration](https://r2imga.jxpeng.dev/2025/10/e8d9be4718f6f5c76fdc3bee7d694d23.png)
 
-4. 点击 `Share` -> `Publish`，将数据库发布到网络。
-![publish](https://r2imga.jxpeng.dev/2025/10/4b1d3f597d67508ee67d20a62151200f.png)
-
-5. 点击并复制 **数据库 ID**。
-![database-id](https://r2imga.jxpeng.dev/2025/10/d8f22c1daf5063305256e5e50210adf9.png)
+4. 复制数据库页面的链接，取路径末尾的 32 位数据库 ID。跳过 `?v=` 和后面的视图 ID。保留数据库原有的可见范围即可，无需发布到网络。参见 [Notion 的集成授权说明](https://developers.notion.com/guides/authorization/overview)。
 
 接下来，你可以根据[安装指南](./02-installation.md)在 Obsidian 中安装和配置插件了。

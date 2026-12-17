@@ -1,22 +1,23 @@
-import {App, Notice} from "obsidian";
+import {SyncNoticeError} from "../../lang/syncNotice";
+import {App, TFile} from "obsidian";
 import {i18nConfig} from "../../lang/I18n";
 import {DatabaseDetails} from "../../ui/settingTabs";
 
 export async function getNowFileMarkdownContentCustom(
 	app: App,
 	dbDetails: DatabaseDetails,
+	file?: TFile,
+	sourceMarkdown?: string,
 ) {
-	const nowFile = app.workspace.getActiveFile();
-	if (!nowFile) {
-		new Notice(i18nConfig["open-file"]);
-		return;
-	}
+	const nowFile = file ?? app.workspace.getActiveFile();
+	if (!nowFile) throw new SyncNoticeError(i18nConfig["open-file"]);
 	let cover = '';
-	let customValues: Record<string, any> = {};
+	const customValues: Record<string, any> = {};
 
 	const FileCache = app.metadataCache.getFileCache(nowFile);
+    const frontmatter = FileCache?.frontmatter || {};
 	try {
-		cover = FileCache.frontmatter.coverurl;
+		cover = frontmatter.coverurl;
 
 		// Get custom property names from dbDetails excluding the title type property
 		const customPropertyNames = dbDetails.customProperties
@@ -26,8 +27,8 @@ export async function getNowFileMarkdownContentCustom(
 		// Extract custom values from the front matter based on the names
 		// Only collect data 'Relation' should be handled separately in the function buildBodyString
 		customPropertyNames.forEach(propertyName => {
-			if (FileCache.frontmatter && FileCache.frontmatter[propertyName] !== undefined) {
-				customValues[propertyName] = FileCache.frontmatter[propertyName];
+			if (frontmatter[propertyName] !== undefined) {
+				customValues[propertyName] = frontmatter[propertyName];
 			}
 		});
 
@@ -38,25 +39,15 @@ export async function getNowFileMarkdownContentCustom(
 		// If a 'title' type property exists, use the file's basename as its value
 		if (titleProperty) {
 			customValues[titleProperty.customName] =
-				(FileCache.frontmatter && FileCache.frontmatter[titleProperty.customName]) ?
-					FileCache.frontmatter[titleProperty.customName] : // use the front matter value if it exists
+				(frontmatter[titleProperty.customName]) ?
+					frontmatter[titleProperty.customName] : // use the front matter value if it exists
 					nowFile.basename; // Use 'basename' for the file name without extension
 		}
 
 	} catch (error) {
-		new Notice(i18nConfig["set-tags-fail"]);
+		throw new SyncNoticeError(i18nConfig["set-tags-fail"]);
 	}
 
-	if (nowFile) {
-		const markDownData = await nowFile.vault.read(nowFile);
-		return {
-			markDownData,
-			nowFile,
-			cover,
-			customValues,
-		};
-	} else {
-		new Notice(i18nConfig["open-file"]);
-		return;
-	}
+	const markDownData = sourceMarkdown ?? await nowFile.vault.read(nowFile);
+	return {markDownData, nowFile, cover, customValues};
 }

@@ -1,15 +1,18 @@
-import { i18nConfig } from "src/lang/I18n";
-import { Editor, MarkdownView, setTooltip } from "obsidian";
+import {SyncFeedback} from "src/upload/sync/SyncFeedback";
+import { i18nConfig, shareCommandName } from "src/lang/I18n";
+import { Editor, MarkdownView, MarkdownFileInfo, Notice } from "obsidian";
 import { FuzzySuggester, DatabaseList } from "./FuzzySuggester";
 import { uploadCommandCustom, uploadCommandGeneral, uploadCommandNext } from "../upload/uploadCommand";
 import ObsidianSyncNotionPlugin from "src/main";
 import { DatabaseDetails } from "../ui/settingTabs";
+import { RebuildContentModal } from "../ui/RebuildContentModal";
+import { Upload2Notion } from "../upload/Upload2Notion";
 
 
 interface Command {
 	id: string;
 	name: string;
-	editorCallback: (editor: Editor, view: MarkdownView) => Promise<void>;
+	editorCallback: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => Promise<void>;
 }
 
 
@@ -22,85 +25,75 @@ export default class RibbonCommands {
 	constructor(plugin: ObsidianSyncNotionPlugin) {
 		this.plugin = plugin;
 
-		// iterate through the database detail
-
-		for (let key in this.plugin.settings.databaseDetails) {
-			let dbDetails = this.plugin.settings.databaseDetails[key];
-			this.addCommandForDatabase(dbDetails);
-		}
-
-		// Register all the commands
-		this.Ncommand.forEach(command => {
-			this.plugin.addCommand(
-				{
-					id: command.id,
-					name: command.name,
-					editorCallback: command.editorCallback,
-				}
-			);
-		});
+		this.updateCommand();
 	}
 
 	async ribbonDisplay() {
-		const NcommandList: DatabaseList[] = [];
-
-		this.Ncommand.map(command => NcommandList.push(
-			{
-				name: command.name,
-				match: command.editorCallback
-			}
-		)
-		);
-
-		const fusg = new FuzzySuggester(this.plugin);
-
-		fusg.setSuggesterData(NcommandList);
-		await fusg.display(async (results) => { await results.match() })
-	};
-
-	// if the setting has been changed, try to rebuild the command list
-	async updateCommand() {
-
-		this.Ncommand = [];
-
-		for (let key in this.plugin.settings.databaseDetails) {
-			let dbDetails = this.plugin.settings.databaseDetails[key];
-			this.addCommandForDatabase(dbDetails);
+		if (!this.Ncommand.length) {
+			new Notice(i18nConfig.NoDatabase);
+			return;
 		}
+		if (!this.plugin.app.workspace.getActiveFile()) {
+			new Notice(i18nConfig["open-file"]);
+			return;
+		}
+		const list: DatabaseList[] = this.Ncommand.map(command => ({name: command.name, match: command.editorCallback}));
+		const suggester = new FuzzySuggester(this.plugin);
+		suggester.setSuggesterData(list);
+		await suggester.display(async result => { await result.match(); });
+	}
 
-		this.Ncommand.forEach(command => {
-			this.plugin.addCommand(
-				{
-					id: command.id,
-					name: command.name,
-					editorCallback: command.editorCallback,
-				}
-			);
-		});
+	updateCommand() {
+		const previous = this.Ncommand;
+		this.Ncommand = [];
+		for (const db of Object.values(this.plugin.settings.databaseDetails)) this.addCommandForDatabase(db);
+		// removeCommand was added in Obsidian 1.7.2. Older hosts keep an inert callback until reload.
+		const host = this.plugin as ObsidianSyncNotionPlugin & {removeCommand?(id: string): void};
+		for (const command of previous) {
+			if (!this.Ncommand.some(current => current.id === command.id)) host.removeCommand?.(command.id);
+		}
+		for (const command of this.Ncommand) this.plugin.addCommand({...command});
 	}
 
 	private addCommandForDatabase(dbDetails: DatabaseDetails) {
-		// Example logic - adjust based on your specific requirements
-		let commandId = `share-to-${dbDetails.abName}`;
-		let commandName = `Share to ${dbDetails.fullName} (${dbDetails.abName})`; // or use a translated name
+		const commandId = `share-to-${dbDetails.abName}`;
+		const commandName = shareCommandName(dbDetails.fullName, dbDetails.abName);
 
-		let editorCallback: (editor: Editor, view: MarkdownView) => Promise<void>;
-		if (dbDetails.format === 'next') {
-			editorCallback = async (editor, view) => {
-				await uploadCommandNext(this.plugin, this.plugin.settings, dbDetails, this.plugin.app);
-			};
-		} else if (dbDetails.format === 'general') {
-			editorCallback = async (editor, view) => {
-				await uploadCommandGeneral(this.plugin, this.plugin.settings, dbDetails, this.plugin.app);
-			};
-		}
-		else if (dbDetails.format === 'custom') {
-			editorCallback = async (editor, view) => {
-				await uploadCommandCustom(this.plugin, this.plugin.settings, dbDetails, this.plugin.app);
-			};
-		}
+		const upload = {next: uploadCommandNext, general: uploadCommandGeneral, custom: uploadCommandCustom}[dbDetails.format];
+		if (!upload) return;
+		const editorCallback: Command["editorCallback"] = async () => {
+			const {app} = this.plugin;
+			const file = app.workspace.getActiveFile();
+			if (!file || this.plugin.settings.databaseDetails[dbDetails.abName] !== dbDetails) return;
+			await this.plugin.withFileLock(file.path, () => upload(this.plugin, this.plugin.settings, dbDetails, app, {file}));
+		};
 
 		this.Ncommand.push({ id: commandId, name: commandName, editorCallback });
+		this.Ncommand.push({
+			id: `rebuild-content-${dbDetails.abName}`,
+			name: `${i18nConfig.RebuildContentName} (${dbDetails.abName})`,
+			editorCallback: async () => {
+				const {app} = this.plugin;
+				const file = app.workspace.getActiveFile();
+				if (!file || this.plugin.settings.databaseDetails[dbDetails.abName] !== dbDetails) return;
+				new RebuildContentModal(app, file.basename, dbDetails.fullName, async () => {
+					const feedback = new SyncFeedback(file, "rebuild", this.plugin.settings, this.plugin.diagnostics);
+					feedback.target(dbDetails);
+					feedback.stage = "rebuild";
+					try {
+						const result = await this.plugin.withFileLock(file.path, () => new Upload2Notion(this.plugin, dbDetails, feedback).rebuildPageContent(file));
+						const protectedBlocks = result.protectedBlockIds;
+						feedback.success();
+						feedback.finish(protectedBlocks.length
+							? `${i18nConfig.RebuildComplete}\n${i18nConfig.RebuildProtected.replace("{blocks}", protectedBlocks.join(", "))}`
+							: i18nConfig.RebuildComplete);
+					} catch (error) {
+						feedback.fail(error, dbDetails);
+						feedback.finish();
+					}
+				}).open();
+			},
+		});
 	}
 
 

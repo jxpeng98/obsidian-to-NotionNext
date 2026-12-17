@@ -16,7 +16,8 @@
       "ES5",
       "ES6",
       "ES7"
-    ]
+    ],
+    "ignoreDeprecations": "6.0"
   },
   "include": [
     "**/*.ts",

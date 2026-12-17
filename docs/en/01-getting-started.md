@@ -36,10 +36,6 @@ Next, you need to create a Notion database to store the notes synced from Obsidi
 3. Click the `...` menu in the top-right corner of the database page, go to `Connections`, and connect your newly created integration.
 ![connect-integration](https://r2imga.jxpeng.dev/2025/10/e8d9be4718f6f5c76fdc3bee7d694d23.png)
 
-4. Click `Share` -> `Publish` to publish the database to the web.
-![publish](https://r2imga.jxpeng.dev/2025/10/4b1d3f597d67508ee67d20a62151200f.png)
-
-5. Click and copy the **Database ID**.
-![database-id](https://r2imga.jxpeng.dev/2025/10/d8f22c1daf5063305256e5e50210adf9.png)
+4. Copy the database page link and use the 32-character database ID at the end of the path. Leave out `?v=` and the view ID that follows it. The database can stay private. See [Notion’s authorization guide](https://developers.notion.com/guides/authorization/overview).
 
 Next, you can proceed to install and configure the plugin in Obsidian by following the [Installation Guide](./02-installation.md).

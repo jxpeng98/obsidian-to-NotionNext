@@ -5,7 +5,31 @@ description: Release notes and updates for Obsidian to NotionNext
 
 # Changelog
 
-Welcome to the Changelog for Obsidian to NotionNext! Here you'll find a detailed list of all the updates, improvements, and bug fixes made to the plugin over time from the version `2.7.0` onwards.
+## 2.9.0 (2026-12-17)
+
+### Sync and notifications
+
+- Keep linked pages in place across all three database formats. Update content with Notion API `2026-12-01` and Martian `1.3.2`. A confirmed rebuild preserves the page ID.
+- Manual sync shows one result by default. Automatic success notices are off by default. Combine targets and suppress repeated automatic success notices for 30 seconds and repeated warnings or errors for 60 seconds per note.
+- [Detailed logging](./05-troubleshooting.md) is opt-in. Enable Verbose in DevTools and filter by `[NotionNext]` and the sync number.
+
+### Data sources and attachments
+
+- [Read a database schema](./03-configuration.md) and follow renamed columns by property ID.
+- Keep simple callouts on Markdown v2, update disjoint ranges, verify partial success and split large uploads.
+- Schedule requests per connection. Reuse uploads by SHA-256 and schedule dependent notes when an attachment changes.
+
+### Conflict handling and recovery
+
+- Only locally changed fields are updated. Conflicting edits to the same field pause sync.
+- New pages and their IDs survive initialization failures. The plugin checks saved writes after a 503 when it can identify the target.
+- Markdown verification protects code and math. Empty merge metadata no longer prevents table recovery. Block rebuilds preserve branches containing merged tables.
+
+### Upgrade and setup
+
+- Back up your notes and plugin folder [before upgrading](./02-installation.md). The minimum Obsidian version is 1.5.7.
+- [New connections](./03-configuration.md) default to General with tag sync off. The form checks abbreviations, IDs and property mappings. Existing choices are preserved.
+- Manual and automatic sync show recovery steps in English, Chinese and Japanese. [Compare both versions](./04-sync.md#when-notion-has-newer-edits) before replacing a remotely edited page body.
 
 ## v2.8.0 (2026-01-29)
 

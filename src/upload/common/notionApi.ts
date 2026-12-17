@@ -1,0 +1,2 @@
+export const NOTION_API_VERSION = "2026-12-01";
+export const NOTION_API_VERSION_MARKDOWN_V1 = "2026-03-11";

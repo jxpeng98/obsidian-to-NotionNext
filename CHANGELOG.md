@@ -2,11 +2,34 @@
 
 ## Unreleased
 
-### Added
+## 2.9.0 (2026-12-17)
 
-### Changed
+### Before upgrading
 
-### Fixed
+- Requires Obsidian 1.5.7 or later. Pause auto sync, let pending uploads finish and back up your notes and plugin folder privately. Keep database abbreviations and note paths unchanged.
+- Sync history and the attachment cache move from `data.json` to `sync-state.json`. Keep both files together. Settings may contain Notion credentials. Check a linked note before re-enabling auto sync.
+- The first sync may update the rendering of Obsidian comments, highlights and block IDs. Existing Markdown v1 baselines use the older API for migration where v1 reads remain available.
+
+### In-place updates
+
+- Update the linked Notion page in all three database formats. Keep its page ID and link. A missing, inaccessible, trashed or mismatched page pauses sync.
+- Use Notion API `2026-12-01` and Martian `1.3.2` for Markdown v2 edits, including disjoint changes and simple callouts. Preserve the first heading, literal code and math. Split large writes by serialized UTF-8 size.
+- Track block IDs for nested lists, tables and attachments. Verify existing blocks before switching a Markdown page to mapped updates. Record progress so interrupted writes can resume after verification.
+- Reuse confirmed uploads by SHA-256 and resync linked notes when an image or PDF changes. Schedule requests per connection and prioritize manual sync.
+
+### Notifications and diagnostics
+
+- Show one result per note across all targets. Manual success notices are on by default and automatic success notices are off. Both settings can be changed independently.
+- Suppress identical automatic success notices for 30 seconds and identical warnings or failures for 60 seconds. This does not delay writes or silence manual retries.
+- Show warnings and errors by default. Enable detailed logging and filter DevTools by `[NotionNext]` and the operation number to follow a sync. Hide note names and database abbreviations before sharing logs.
+
+### Setup and recovery
+
+- Discover data sources and fields in settings. Follow renamed properties by ID and validate new configurations before saving. Existing preferences are retained.
+- Only update changed properties. Stop on conflicting remote changes and preserve local drafts. Verify partial or uncertain writes before retrying and retain newly created page IDs if initialization fails.
+- Use **Rebuild Notion page content** only to replace the remote body intentionally. It preserves the page ID and properties and protects child pages and databases. Block IDs can change.
+- See the [upgrade guide](https://github.com/jxpeng98/obsidian-to-NotionNext/blob/2.9.0/docs/en/02-installation.md) and [中文升级说明](https://github.com/jxpeng98/obsidian-to-NotionNext/blob/2.9.0/docs/zh/02-installation.md).
+
 ## 2.8.4 (2026-03-04)
 
 ### Fixed

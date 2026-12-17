@@ -5,108 +5,40 @@ description: 在 Obsidian to NotionNext 插件中配置 Notion 数据库的指�
 
 # 配置数据库
 
-在安装好插件并获取了 Notion API 令牌和数据库 ID 之后，你就可以开始配置要同步的数据库了。
+首次配置建议先关闭自动同步。打开 **设置 → Share to NotionNext → 添加新数据库**。先用一篇不含私人信息的测试笔记验证连接。
 
-首先，在 Obsidian 中打开插件设置。
-![open-plugin-settings](https://r2imga.jxpeng.dev/2025/10/d2cfc05a86a8f014354fbd4e8456ccdc.png)
+## 连接并读取数据库结构
 
-点击 “添加新数据库” 来创建一个新的数据库配置。
+填入令牌和数据库 ID，选好格式，点击「连接并读取数据库结构」。此操作只读取数据库和数据源。若有多个数据源，请先在列表里选定目标，再点击读取。插件会显示字段类型、选项、Relation 目标及可写情况。
 
-![add-database](https://r2img.jxpeng.dev/2024/07/115f47b4180d04fb362b931f8092b5fb.png)
-
-插件支持三种类型的数据库配置，你可以根据自己的需求选择。
-
-- [数据库配置](#数据库配置)
-  - [1️⃣ 通用数据库](#1️⃣-通用数据库)
-  - [2️⃣ NotionNext 数据库](#2️⃣-notionnext-数据库)
-  - [3️⃣ 自定义数据库](#3️⃣-自定义数据库)
-  - [完成配置](#完成配置)
+新建自定义配置时，留空第一行可自动填入标题和支持写入的属性。保存前移除不想同步的行。已有映射会优先按属性 ID 识别，Notion 改列名时可以继续使用原来的笔记属性名。字段被删除、类型变化或目标数据源不一致时，插件会暂停写入。核对后可以重新读取，也可以选择「改用手动映射」。已有的手动配置不会自动启用结构读取。
 
 ## 1️⃣ 通用数据库
 
-这是最基础的数据库类型，适合大多数用户。
-
-**配置项：**
-
-- **数据库全名**: 给这个数据库配置起一个容易识别的名字。
-- **Notion API 令牌**: 你在第一步中获取的 API 令牌。
-- **数据库 ID**: 你在第二步中获取的数据库 ID。
-
-**Notion 数据库要求：**
-
-- 必须包含一个名为 `title` 的 `Title` 属性。
-- 必须包含一个名为 `tags` 的 `Multi-select` 属性。
-![notion-general](https://r2imga.jxpeng.dev/2025/10/3abc05f71a1bd81bdc00fd988dd71108.png)
-
-然后，像下面这样填写配置字段：
-
-- **数据库全名 (Database Full Name)**: 你希望这个数据库在列表中显示的名字（例如：“学习资料库”）。
-- **数据库简称 (Database Abbreviate Name)**: 一个简短的别名（例如：“learning”）。
-- **同步 Notion 标签 (Notion Tags Sync)**: 如果希望将 Obsidian 的标签同步到 Notion，请启用此选项（**启用后，请确保你的笔记中包含 `tags`**）。
-- **自定义标题属性 (Customise title property)**: 你想用作主列的 Notion 数据库属性（默认为 `title`）。
-- **Notion API 令牌 (Notion API Token)**: 你在第一步中获取的 API 令牌。
-- **数据库 ID (Database ID)**: 你在第二步中获取的数据库 ID。
-
-![general](https://r2imga.jxpeng.dev/2025/10/9697de930e530c55081e07835e224782.png)
+1. 选择「通用」，填写便于识别的全名和唯一简称，例如「学习资料库」和 `notes`。简称会写入笔记属性，大小写不同仍视为同一简称。
+2. 输入已授权的集成令牌和数据库 ID。单数据源可留空「数据源 ID」，插件会在同步时自动识别。多个数据源则需填写目标数据源 ID。两种 ID 均支持 32 位十六进制字符串或带连字符的 UUID。
+3. 默认使用 `title` 作为标题属性。若要指定其他名称，开启「自定义标题属性」并填写实际标题列名。
+4. 新建配置默认关闭标签同步。只有要上传标签时才需要在数据库创建名为 `tags` 的多选属性并打开此选项。已有配置保留原选择。
 
 ## 2️⃣ NotionNext 数据库
 
-这个类型是为 [NotionNext](https://github.com/tangly1024/NotionNext) 博客系统的用户量身定制的，其属性已预设好以匹配 NotionNext 模板。
-
-配置方式与通用数据库类似：
-
-- **数据库全名**: 为这个数据库配置起一个名字。
-- **数据库简称**: 一个简短的别名。
-- **Notion API 令牌**: 你在第一步中获取的 API 令牌。
-- **数据库 ID**: 你在第二步中获取的数据库 ID。
-
-![notionnext](https://r2imga.jxpeng.dev/2025/10/5b1b3b3fb4ef9a76f4fed26fcc6c426b.png)
+适用于 [NotionNext](https://github.com/tangly1024/NotionNext) 博客。选择 NotionNext 格式，填写与通用配置相同的连接信息，确认目标数据源使用匹配的博客模板。
 
 ## 3️⃣ 自定义数据库
 
-这个类型为高级用户提供了极大的灵活性，允许你将 Obsidian 笔记中的任何 frontmatter 元数据映射到 Notion 数据库的任意属性。
+选择「自定义」并填写连接信息。第一行固定为标题属性。请填写 Notion 标题列名，例如 `Name`。插件优先读取笔记属性中的同名值，缺省时使用文件名。
 
-首先，你需要像配置通用数据库一样填写基本信息：
-- **数据库全名**: 为这个数据库配置起一个名字。
-- **数据库简称**: 一个简短的别名。
-- **Notion API 令牌**: 你在第一步中获取的 API 令牌。
-- **数据库 ID**: 你在第二步中获取的数据库 ID。
+点击「添加自定义属性」，填写与 Notion 属性完全一致的名称并选择类型。以下例子适用于标题列为 `Name`、数字列为 `Score` 的数据库。
 
-![custom](https://r2imga.jxpeng.dev/2025/10/667335d7fd2cfa96e307be3df79e157e.png)
+```yaml
+---
+Name: 课程笔记
+Score: 90
+---
+```
 
-填写完基本配置后，你就可以开始添加新的属性映射了。
-
-你可以点击 `Add New Property` 按钮来创建一个新的属性映射。
-
-首先，你需要添加标题属性的映射，这是 Notion 数据库正常工作所必需的。
-
-![title-property](https://r2imga.jxpeng.dev/2025/10/2ad52037476d3f86f3c4cfbed507f74b.png)
-
-::: tip
-请记住，"Notion 属性 (Notion Property)" 需要填写你在 Notion 数据库中的属性名称（区分大小写），而 "Frontmatter 键 (Frontmatter Key)" 则是你 Obsidian 笔记 frontmatter 中的键。
-:::
-
-添加完标题属性后，你可以根据需要继续添加更多属性。
-![property-1](https://r2imga.jxpeng.dev/2025/10/d4c0bcc3abbc741dd34ce22e589d6223.png)
-
-目前，插件支持以下 Notion 属性类型：
-- Text
-- Number
-- Select
-- Multi-select
-- Date
-- Files & Media
-- Checkbox
-- URL
-- Email
-- Phone Number
-
-![types](https://r2imga.jxpeng.dev/2025/10/81d321693dfd046ad3386e4507d60792.png)
-
-::: info
-关联（Relation）和汇总（Rollup）类型暂时还不支持。
-:::
+支持文本、数字、单选、多选、日期、文件与媒体、复选框、URL、电子邮件和电话。暂不支持关联和汇总。
 
 ## 完成配置
 
-配置完数据库后，请确保保存你的设置。现在，你可以通过命令面板或笔记右键菜单中的 “Share to NotionNext” 命令，开始将你的 Obsidian 笔记同步到配置好的 Notion 数据库了。
+点击「保存」。打开测试笔记，在命令面板搜索数据库简称，运行「同步到 学习资料库（notes）」。核对 Notion 中的目标页面和笔记属性 `NotionID-notes`。首次同步也会登记自动同步目标，默认属性为 `autosync-database`。核对无误后再按需[启用自动同步](./04-sync.md)。

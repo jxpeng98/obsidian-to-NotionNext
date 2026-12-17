@@ -5,22 +5,39 @@ description: Guide to configuring Notion databases in the Obsidian to NotionNext
 
 # Database Configuration
 
-After installing the plugin and obtaining the Notion API token and Database ID, you can proceed to configure the databases you want to sync with.
+Leave auto sync off while testing. Open **Settings → Share to NotionNext → Add New Database**. Use a test note without private information.
 
-First, open the plugin settings in Obsidian.
-![open-plugin-settings](https://r2imga.jxpeng.dev/2025/10/d2cfc05a86a8f014354fbd4e8456ccdc.png)
+## Connect and read schema
 
-Click "Add new database" to start creating a new database configuration.
+Enter a token and database ID, choose the format and click **Connect and read schema**. This reads database and data source metadata only. If several sources are available, select one and click again. The preview shows field types, options, relation targets and write support.
 
-![add-database](https://r2img.jxpeng.dev/2024/07/115f47b4180d04fb362b931f8092b5fb.png)
+For a new Custom configuration, leave the first row blank to populate supported fields automatically. Remove unwanted rows before saving. Existing bindings follow property IDs, so a remote rename preserves the local frontmatter key. A missing field, changed type or mismatched source pauses writes. Check the fields and reload the schema or choose **Use manual mapping**. Existing manual configurations stay manual.
 
-In the plugin settings, you can add and configure the Notion databases you want to sync with. The plugin supports three types of database configurations.
+## 1️⃣ General Database
 
-- [Database Configuration](#database-configuration)
-  - [1️⃣ General Database](#1️⃣-general-database)
-  - [2️⃣ NotionNext Database](#2️⃣-notionnext-database)
-  - [3️⃣ Custom Database](#3️⃣-custom-database)
-  - [Finalizing Configuration](#finalizing-configuration)
+1. Choose General and give the connection a display name and a unique abbreviation, for example `Study` and `notes`. The abbreviation identifies the connection in note properties. Abbreviations that differ only in case count as duplicates.
+2. Enter the authorized integration token and database ID. For a single data source, leave Data Source ID empty for automatic detection during sync. For multiple sources, enter the target data source ID. Both IDs accept 32 hexadecimal digits or a hyphenated UUID.
+3. The title property defaults to `title`. To target a different column name, enable the custom title option and enter the exact name.
+4. Tag sync starts off for new connections. Only enable it if you want to upload tags and have a multi-select property called `tags`. Existing settings are preserved.
+
+## 2️⃣ NotionNext Database
+
+Choose NotionNext for a [NotionNext](https://github.com/tangly1024/NotionNext) blog. Use the same connection details as General and check that the target data source uses the matching blog template.
+
+## 3️⃣ Custom Database
+
+Choose Custom and fill in the connection details. The first row always maps the title. Enter the Notion title column name, such as `Name`. The plugin uses the matching note property if present and otherwise uses the filename.
+
+Click **Add Custom Property**, enter the exact Notion property name and select its type. This example uses a title called `Name` and a number called `Score`.
+
+```yaml
+---
+Name: Course notes
+Score: 90
+---
+```
+
+Supported types include text, number, select, multi-select, date, files and media, checkbox, URL, email and phone. Relations and rollups are unsupported.
 
 ## Auto Sync Frontmatter Entry
 
@@ -37,91 +54,6 @@ autosync-database: [blog, ideas]
 
 The entry can be a YAML list or comma-separated string, and manual uploads will automatically add the current database abbreviation if it is missing. If you change the key name in settings, update your frontmatter to match the new value.
 
-## 1️⃣ General Database
-
-This is the most basic database type and is suitable for most users.
-
-**Configuration:**
-
-- **Full Name**: A name for this database configuration.
-- **Notion API Token**: The API token you obtained in the first step.
-- **Database ID**: The database ID you obtained in the second step.
-
-**Notion Database Requirements:**
-
-- Must contain a `Title` property named `title`.
-- Must contain a `Multi-select` property named `tags`.
-![notion-general](https://r2imga.jxpeng.dev/2025/10/3abc05f71a1bd81bdc00fd988dd71108.png)
-
-Then, fill in the configuration fields as shown below:
-
-- **Database Full Name**: the name you want to give this database to recognise it in the database list (e.g. "Learning Database").
-- **Database Abbreviate Name**: a short abbreviation for this database (e.g. "learning").
-- **Notion Tags Sync**: enable this option if you want to sync tags columns from Obsidian to Notion (**if you enable this option, make sure you add tags in your notes**).
-- **Customise title property**: the property in your Notion database that you want to use as the primary column (default is `title`).
-- **Notion API Token**: the API token you obtained in the first step.
-- **Database ID**: the database ID you obtained in the second step.
-
-![general](https://r2imga.jxpeng.dev/2025/10/9697de930e530c55081e07835e224782.png)
-
-## 2️⃣ NotionNext Database
-
-This type is specifically designed for users of the [NotionNext](https://github.com/tangly1024/NotionNext) blog system, with properties preset to match the NotionNext template.
-
-Config the database similarly to the General Database type:
-
-- **Database Full Name**: A name for this database configuration.
-- **Database Abbreviate Name**: A short abbreviation for this database.
-- **Notion API Token**: The API token you obtained in the first step.
-- **Database ID**: The database ID you obtained in the second step.
-
-![notionnext](https://r2imga.jxpeng.dev/2025/10/5b1b3b3fb4ef9a76f4fed26fcc6c426b.png)
-
-## 3️⃣ Custom Database
-
-This type offers maximum flexibility for advanced users. It allows you to map any frontmatter metadata from your Obsidian notes to any property in your Notion database.
-
-You should first config the database similarly to the General Database type:
-- **Database Full Name**: A name for this database configuration.
-- **Database Abbreviate Name**: A short abbreviation for this database.
-- **Notion API Token**: The API token you obtained in the first step.
-- **Database ID**: The database ID you obtained in the second step.
-
-![custom](https://r2imga.jxpeng.dev/2025/10/667335d7fd2cfa96e307be3df79e157e.png)
-
-Once you have filled in the basic configuration, you can start to add new properties.
-
-You can click the `Add New Property` button to create a new property mapping.
-
-First, you need to add the title property mapping, which is required for the Notion database to function correctly.
-
-![title-property](https://r2imga.jxpeng.dev/2025/10/2ad52037476d3f86f3c4cfbed507f74b.png)
-
-::: tip
-Remember to set the "Notion Property" to the property name in your Notion database (case-sensitive) and the "Frontmatter Key" to the key in your Obsidian note's frontmatter.
-:::
-
-After adding the title property, you can continue to add more properties as needed.
-![property-1](https://r2imga.jxpeng.dev/2025/10/d4c0bcc3abbc741dd34ce22e589d6223.png)
-
-For now, the plugin supports the following Notion property types:
-- Text
-- Number
-- Select
-- Multi-select
-- Date
-- Files & Media
-- Checkbox
-- URL
-- Email
-- Phone Number
-
-![types](https://r2imga.jxpeng.dev/2025/10/81d321693dfd046ad3386e4507d60792.png)
-
-::: info
-Relation and Rollup types are not supported yet.
-:::
-
 ## Finalizing Configuration
 
-After configuring your database, make sure to save your settings. You can now start syncing your Obsidian notes to the configured Notion database by using the "Share to NotionNext" command from the command palette or the note context menu.
+Click **Save**. Open a test note, search the command palette for the abbreviation and run **Share to Study (notes)**. Check the Notion page and the note’s `NotionID-notes` property. The first sync also records the target under the auto sync key, which defaults to `autosync-database`. You can now [enable auto sync](./04-sync.md) if needed.

@@ -1,64 +1,30 @@
-import { App, ButtonComponent, Modal, Setting } from "obsidian";
-import { DatabaseDetails, ObsidianSettingTab } from "./settingTabs";
-import ObsidianSyncNotionPlugin from "../main";
+import {App, Modal, Notice, Setting} from "obsidian";
+import {i18nConfig as t} from "../lang/I18n";
+import type {DatabaseDetails, ObsidianSettingTab} from "./settingTabs";
+import type Plugin from "../main";
 
 export class DeleteModal extends Modal {
-	data: Record<string, any> = {
-		deleted: false,
-	}
-	plugin: ObsidianSyncNotionPlugin;
-	settingTab: ObsidianSettingTab;
-	dbDetails: DatabaseDetails
-
-	constructor(app: App, plugin: ObsidianSyncNotionPlugin, settingTab: ObsidianSettingTab, dbDetails: DatabaseDetails) {
+	constructor(app: App, private plugin: Plugin, private tab: ObsidianSettingTab, private db: DatabaseDetails) {
 		super(app);
-		this.plugin = plugin;
-		this.settingTab = settingTab;
-		this.dbDetails = dbDetails;
 	}
-
-	display() {
-		this.containerEl.addClass("delete-modal");
-		this.titleEl.setText('Delete Database');
-
-		let { contentEl } = this;
-		contentEl.empty();
-
-		const deleteDiv = contentEl.createDiv('delete-div');
-		deleteDiv.createEl('h4', { text: 'Are you sure you want to delete the following database?' });
-		deleteDiv.createEl('h2', { text: this.dbDetails.fullName + ' (' + this.dbDetails.abName + ', ' + this.dbDetails.format + ')' });
-
-
-		// add delete button
-		let footerEl = contentEl.createDiv('save-button');
-		let deleteButton = new Setting(footerEl)
-
-		deleteButton
-			.addButton((button: ButtonComponent): ButtonComponent => {
-				return button
-					.setTooltip("Delete")
-					.setIcon("trash")
-					.onClick(async () => {
-						this.data.deleted = true;
-						this.close();
-					})
-			});
-
-		deleteButton.addExtraButton((button) => {
-			return button
-				.setTooltip('Cancel')
-				.setIcon('cross')
-				.onClick(() => {
-					this.data.deleted = false;
-					this.close();
-				});
-		});
-
-	}
-
 
 	onOpen() {
-		this.display();
+		this.titleEl.setText(t.DeleteDatabase);
+		new Setting(this.contentEl).setName(`${this.db.fullName} (${this.db.abName})`).setDesc(t.DeleteConfirmation);
+		new Setting(this.contentEl)
+			.addButton(button => button.setButtonText(t.RebuildCancel).onClick(() => this.close()))
+			.addButton(button => button.setButtonText(t.Remove).setWarning().onClick(async () => {
+				button.setDisabled(true);
+				try {
+					await this.plugin.deleteDatabaseDetails(this.db);
+				} catch {
+					button.setDisabled(false);
+					new Notice(t.SetupSaveFailed);
+					return;
+				}
+				this.close();
+				await this.plugin.commands.updateCommand();
+				this.tab.display();
+			}));
 	}
-
 }

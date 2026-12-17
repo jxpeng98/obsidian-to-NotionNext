@@ -1,4 +1,45 @@
+import {parse} from "yaml";
+
 export const DEFAULT_AUTO_SYNC_DATABASE_KEY = "autosync-database";
+
+export function markdownBody(content: string): string {
+	const frontmatter = matchFrontmatter(content);
+	return frontmatter ? content.slice(frontmatter[0].length) : content;
+}
+
+export function markdownFrontmatter(content: string): Record<string, any> {
+	const frontmatter = matchFrontmatter(content);
+	if (!frontmatter) {
+		return {};
+	}
+	try {
+		const value = parse(frontmatter[1]);
+		return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+	} catch {
+		return {};
+	}
+}
+
+export function onlyGeneratedNotionFieldsChanged(
+	before: Record<string, any>,
+	after: Record<string, any>,
+	databaseAbNames: string[],
+): boolean {
+	const generatedLinks = new Set(databaseAbNames.map((name) => `link-${name}`));
+	const relevant = (value: Record<string, any>) => Object.fromEntries(
+		Object.entries(value ?? {}).filter(([key]) => (
+			key !== "position"
+			&& key !== "NotionID"
+			&& !key.startsWith("NotionID-")
+			&& !generatedLinks.has(key)
+		)),
+	);
+	return JSON.stringify(relevant(before)) === JSON.stringify(relevant(after));
+}
+
+function matchFrontmatter(content: string): RegExpMatchArray | null {
+	return content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+}
 
 export function resolveAutoSyncKey(rawKey: unknown): string {
     if (typeof rawKey === "string") {

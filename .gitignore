@@ -31,3 +31,9 @@ docs/.vitepress/cache
 
 # claude code
 .claude
+
+# Env
+.env
+
+# Local Martian test archives
+/vendor/jxpeng98-martian-*.tgz

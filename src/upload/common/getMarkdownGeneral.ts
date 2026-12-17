@@ -1,25 +1,29 @@
-import { App, Notice } from "obsidian";
+import {SyncNoticeError} from "../../lang/syncNotice";
+import { App, TFile } from "obsidian";
 import { i18nConfig } from "../../lang/I18n";
 import { PluginSettings } from "../../ui/settingTabs";
 
 export async function getNowFileMarkdownContentGeneral(
 	app: App,
 	settings: PluginSettings,
+	file?: TFile,
+	sourceMarkdown?: string,
 ) {
-	const nowFile = app.workspace.getActiveFile();
+	const nowFile = file ?? app.workspace.getActiveFile();
 	let cover = '';
 	let tags = [];
 
-	const FileCache = app.metadataCache.getFileCache(nowFile);
+	const FileCache = nowFile ? app.metadataCache.getFileCache(nowFile) : null;
+    const frontmatter = FileCache?.frontmatter || {};
 	try {
-		cover = FileCache.frontmatter.coverurl;
-		tags = FileCache.frontmatter.tags;
+		cover = frontmatter.coverurl;
+		tags = frontmatter.tags;
 	} catch (error) {
-		new Notice(i18nConfig["set-tags-fail"]);
+		throw new SyncNoticeError(i18nConfig["set-tags-fail"]);
 	}
 
 	if (nowFile) {
-		const markDownData = await nowFile.vault.read(nowFile);
+		const markDownData = sourceMarkdown ?? await nowFile.vault.read(nowFile);
 		return {
 			markDownData,
 			nowFile,
@@ -27,7 +31,6 @@ export async function getNowFileMarkdownContentGeneral(
 			tags,
 		};
 	} else {
-		new Notice(i18nConfig["open-file"]);
-		return;
+		throw new SyncNoticeError(i18nConfig["open-file"]);
 	}
 }

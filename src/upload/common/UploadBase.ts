@@ -1,85 +1,92 @@
-import { Notice, requestUrl } from "obsidian";
+import type {SyncFeedback} from "../sync/SyncFeedback";
+import {SyncNoticeError} from "src/lang/syncNotice";
+import { notionRequest } from "./NotionQueue";
+import { appendBlocksDeep } from "@jxpeng98/martian";
 import MyPlugin from "src/main";
 import { DatabaseDetails } from "../../ui/settingTabs";
 import { i18nConfig } from "../../lang/I18n";
+import { NotionRequestError, NotionBlockClient } from "../sync/NotionBlockClient";
 
-const NOTION_API_VERSION = "2025-09-03";
+import { NOTION_API_VERSION } from "./notionApi";
+import { selectDataSourceId } from "./notionPage";
+import type {AttachmentWrites} from "./AttachmentWrites";
+
+const NOTION_RATE_LIMIT_STATUSES = [429, 529];
 
 export interface NotionPageResponse {
 	response: any;
 	data: any;
 }
 
-interface PreparedBlocks {
-	firstChunk: any[];
-	extraChunks: any[][];
+export interface ResolvedCover {
+	url?: string;
+	source: "note" | "database" | "banner" | "none";
 }
 
 export abstract class UploadBase {
 	protected plugin: MyPlugin;
 	protected dbDetails: DatabaseDetails;
-	protected isAutoSync = false;
 
-	protected constructor(plugin: MyPlugin, dbDetails: DatabaseDetails) {
+	protected get log() {
+		return this.feedback?.log ?? this.plugin.diagnostics;
+	}
+
+	protected constructor(plugin: MyPlugin, dbDetails: DatabaseDetails, protected readonly feedback?: SyncFeedback) {
 		this.plugin = plugin;
 		this.dbDetails = dbDetails;
 	}
 
-	private shouldShowSuccessNotices(): boolean {
-		if (!this.isAutoSync) {
-			return true;
-		}
-		return !!this.plugin.settings.autoSyncSuccessNotice;
-	}
-
-	async deletePage(notionID: string) {
-		const {notionAPI} = this.dbDetails;
-		return requestUrl({
-			url: `https://api.notion.com/v1/blocks/${notionID}`,
-			method: "DELETE",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + notionAPI,
-				"Notion-Version": NOTION_API_VERSION,
+	protected async fetchPage(pageId: string): Promise<NotionPageResponse> {
+		const response = await this.requestNotion(
+			{
+				url: `https://api.notion.com/v1/pages/${pageId}`,
+				method: "GET",
+				headers: this.notionHeaders({ includeContentType: false }),
 			},
-			body: "",
-			throw: false,
-		}).catch((error) =>
-			this.handleRequestError(error, `Deleting Notion page ${notionID}`),
+			`Fetching Notion page ${pageId}`,
 		);
+		const data = await response.json;
+		// A 404 is handled alongside inaccessible or trashed pages by the link check.
+		if (response.status !== 200 && response.status !== 404) {
+			throw new NotionRequestError(response.status, data, response.headers ?? {}, "Fetching Notion page");
+		}
+		return { response, data };
 	}
 
-	protected prepareBlocks(childArr: any[]): PreparedBlocks {
-		this.stripCodeAnnotations(childArr);
+	protected async updatePage(pageId: string, body: any): Promise<NotionPageResponse> {
+		const response = await this.requestNotion(
+			{
+				url: `https://api.notion.com/v1/pages/${pageId}`,
+				method: "PATCH",
+				headers: this.notionHeaders(),
+				body: JSON.stringify(body),
+			},
+			`Updating Notion page ${pageId}`,
+		);
+		const data = await response.json;
+		return { response, data };
+	}
 
-		const childArrLength = childArr.length;
-
-		if (childArrLength <= 100) {
-			this.debugLog("UploadBase", "Blocks fit into a single request", {
-				totalBlocks: childArrLength,
-			});
-			return {
-				firstChunk: childArr,
-				extraChunks: [],
-			};
+	protected async ensureDataSourceId(fresh = false): Promise<string> {
+		const database = await this.fetchDatabase(fresh);
+		const dataSourceId = selectDataSourceId(
+			database?.data_sources ?? [],
+			this.dbDetails.dataSourceID,
+		);
+		if (this.dbDetails.dataSourceID === dataSourceId) {
+			return dataSourceId;
 		}
+		this.dbDetails.dataSourceID = dataSourceId;
+		await this.plugin.updateDatabaseDetails(this.dbDetails);
+		return dataSourceId;
+	}
 
-		const extraChunks: any[][] = [];
-		for (let i = 100; i < childArr.length; i += 100) {
-			extraChunks.push(childArr.slice(i, i + 100));
-		}
-
-		this.debugLog("UploadBase", "Blocks split into multiple chunks", {
-			totalBlocks: childArrLength,
-			firstChunkSize: 100,
-			extraChunkCount: extraChunks.length,
-			lastChunkSize: extraChunks[extraChunks.length - 1].length,
-		});
-
-		return {
-			firstChunk: childArr.slice(0, 100),
-			extraChunks,
-		};
+	protected createNotionBlockClient(attachments?: AttachmentWrites): NotionBlockClient {
+		return new NotionBlockClient(
+			(options, context) => this.requestNotion(options, context),
+			() => this.notionHeaders(),
+			attachments,
+		);
 	}
 
 	protected applyCover(body: any, cover?: string) {
@@ -99,162 +106,141 @@ export abstract class UploadBase {
 			};
 		}
 
-		this.debugLog("UploadBase", "Cover applied to payload", {
-			chosenCover: body.cover?.external?.url ?? null,
-			defaultBannerUsed: !cover && !!this.plugin.settings.bannerUrl,
-		});
 	}
 
-	protected async resolveCoverForUpdate(cover?: string): Promise<string | undefined> {
+	protected localCover(cover?: string): ResolvedCover {
+		if (cover) return {url: cover, source: "note"};
+		const banner = this.plugin.settings.bannerUrl;
+		return banner ? {url: banner, source: "banner"} : {source: "none"};
+	}
+
+	protected async resolveCoverForUpdate(cover?: string): Promise<ResolvedCover> {
 		if (cover) {
-			this.debugLog("UploadBase", "Existing cover retained for update", {
-				cover,
-			});
-			return cover;
+			return this.localCover(cover);
 		}
 		const databaseCover = await this.fetchDatabaseCover();
-		return databaseCover ?? undefined;
+		return databaseCover ? {url: databaseCover, source: "database"} : this.localCover();
 	}
 
-	protected async submitPage(body: any, extraChunks: any[][]): Promise<NotionPageResponse> {
-		const {notionAPI} = this.dbDetails;
-		const startedAt = Date.now();
+	protected async createPage(body: any): Promise<NotionPageResponse> {
+		const createBody = {...body};
+		delete createBody.children;
 
-		const response = await requestUrl({
-			url: `https://api.notion.com/v1/pages`,
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: "Bearer " + notionAPI,
-				"Notion-Version": NOTION_API_VERSION,
+		const response = await this.requestNotion(
+			{
+				url: `https://api.notion.com/v1/pages`,
+				method: "POST",
+				headers: this.notionHeaders(),
+				body: JSON.stringify(createBody),
 			},
-			body: JSON.stringify(body),
-			throw: false,
-		}).catch((error) =>
-			this.handleRequestError(error, "Creating Notion page"),
+			"Creating Notion page",
 		);
 
 		const data = await response.json;
-		this.debugLog("UploadBase", "Page creation response received", {
-			status: response.status,
-			durationMs: Date.now() - startedAt,
-			notionUrl: data?.url ?? null,
-			pageId: data?.id ?? null,
-		});
 
-		if (response.status !== 200) {
-			new Notice(`Error ${data.status}: ${data.code} \n ${i18nConfig["CheckConsole"]}`, 5000);
-			console.log(`Error message: \n ${data.message}`);
-		} else {
-			if (extraChunks.length > 0) {
-				await this.appendExtraBlocks(data.id, extraChunks);
-			}
+		// A timeout or server error can arrive after the page was committed.
+		// Pass the committed ID to the caller for verification before writing content.
+		if (response.status === 503 && typeof data?.additional_data?.committed_resource_id === "string"
+			&& /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(data.additional_data.committed_resource_id)) {
+			return {response, data};
+		}
+		if (response.status === 408 || (response.status >= 500 && !NOTION_RATE_LIMIT_STATUSES.includes(response.status))) {
+			throw new Error(`HTTP ${response.status}`);
+		}
+		if (response.status === 200 && !data?.id) {
+			throw new Error("Notion page creation response missing id");
 		}
 
 		return {response, data};
 	}
 
-	private stripCodeAnnotations(childArr: any[]) {
-		childArr.forEach((block: any) => {
-			if (block.type === "code") {
-				block.code.rich_text.forEach((item: any) => {
-					if (item.type === "text" && item.annotations) {
-						delete item.annotations;
-					}
-				});
-			}
-		});
-	}
-
-	private async appendExtraBlocks(pageId: string, extraChunks: any[][]) {
-		const {notionAPI} = this.dbDetails;
-
-		for (let i = 0; i < extraChunks.length; i++) {
-			const chunk = extraChunks[i];
-			const extraBlocks = {
-				children: chunk,
-			};
-
-			const extraResponse = await requestUrl({
-				url: `https://api.notion.com/v1/blocks/${pageId}/children`,
-				method: "PATCH",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: "Bearer " + notionAPI,
-					"Notion-Version": NOTION_API_VERSION,
-				},
-				body: JSON.stringify(extraBlocks),
-				throw: false,
-			}).catch((error) =>
-				this.handleRequestError(error, `Appending blocks to page ${pageId}`),
-			);
-
-			const extraData: any = await extraResponse.json;
-
-			if (extraResponse.status !== 200) {
-				new Notice(`Error ${extraData.status}: ${extraData.code} \n ${i18nConfig["CheckConsole"]}`, 5000);
-				console.log(`Error message: \n ${extraData.message}`);
-			} else {
-				console.log(`${i18nConfig["ExtraBlockUploaded"]} to page: ${pageId}`);
-				if (i === extraChunks.length - 1) {
-					console.log(`${i18nConfig["BlockUploaded"]} to page: ${pageId}`);
-					if (this.shouldShowSuccessNotices()) {
-						new Notice(`${i18nConfig["BlockUploaded"]} page: ${pageId}`, 5000);
-					}
-				}
-			}
+	protected async appendDeepBlockChildren(
+		pageId: string,
+		children: any[],
+		attachments?: AttachmentWrites,
+	): Promise<void> {
+		if (children.length === 0) {
+			return;
 		}
+
+		const client = this.createNotionBlockClient(attachments);
+		const result = await appendBlocksDeep({
+			blocks: {children: {
+				append: ({block_id, children, position}: any) => client.appendChildren(block_id, children, position),
+			}},
+		}, pageId, children);
+		this.log.debug("blocks.append", {requests: result.requestCount, blocks: result.appendedBlocks.length});
 	}
 
 	private async fetchDatabaseCover(): Promise<string | null> {
-		const {notionAPI, databaseID} = this.dbDetails;
-		const response = await requestUrl({
-			url: `https://api.notion.com/v1/databases/${databaseID}`,
-			method: "GET",
-			headers: {
-				Authorization: "Bearer " + notionAPI,
-				"Notion-Version": NOTION_API_VERSION,
-			},
-			throw: false,
-		}).catch((error) =>
-			this.handleRequestError(error, `Fetching database ${databaseID}`),
-		);
-
-		if (response.json.cover && response.json.cover.external) {
-			return response.json.cover.external.url;
+		const database = await this.fetchDatabase();
+		if (database?.cover?.external) {
+			return database.cover.external.url;
 		}
 
 		return null;
 	}
 
-	protected debugLog(context: string, message: string, payload?: Record<string, unknown>): void {
-		if (payload) {
-			console.log(`[${context}] ${message}`, payload);
-		} else {
-			console.log(`[${context}] ${message}`);
-		}
-	}
-
-	protected maskValue(value?: string, visibleChars = 4): string | undefined {
-		if (!value) {
-			return value;
-		}
-		if (value.length <= visibleChars * 2) {
-			return `${value.slice(0, visibleChars)}***`;
-		}
-		return `${value.slice(0, visibleChars)}***${value.slice(-visibleChars)}`;
+	private fetchDatabase(fresh = false): Promise<any> {
+		return this.plugin.loadCachedDatabase(this.dbDetails, fresh, () => {
+			const {databaseID} = this.dbDetails;
+			return this.requestNotion(
+				{
+					url: `https://api.notion.com/v1/databases/${databaseID}`,
+					method: "GET",
+					headers: this.notionHeaders({ includeContentType: false }),
+				},
+				`Fetching database ${databaseID}`,
+			).then(async (response) => {
+				const data = await response.json;
+				if (response.status < 200 || response.status >= 300) {
+					throw new NotionRequestError(response.status, data, response.headers ?? {}, "Fetching database");
+				}
+				return data;
+			});
+		});
 	}
 
 	private handleRequestError(error: unknown, context: string): never {
 		const message = error instanceof Error && error.message
 			? error.message
 			: String(error);
-		console.error(`[UploadBase] ${context} failed`, {
-			message,
-			error,
-		});
-		throw new Error(
+
+		throw new SyncNoticeError(i18nConfig.SyncNetwork,
 			`${context} failed: ${message}. Please check your network connection or proxy settings.`,
 		);
+	}
+
+	protected notionHeaders(options?: { includeContentType?: boolean }): Record<string, string> {
+		const {notionAPI} = this.dbDetails;
+		const includeContentType = options?.includeContentType ?? true;
+
+		return {
+			...(includeContentType ? {"Content-Type": "application/json"} : {}),
+			Authorization: "Bearer " + notionAPI,
+			"Notion-Version": NOTION_API_VERSION,
+		};
+	}
+
+	protected background = false;
+
+	protected async requestNotion(options: {
+		url: string;
+		method: string;
+		headers: Record<string, string>;
+		body?: string;
+	}, context: string) {
+		const start = Date.now();
+		// Resource category only. Request URLs can contain page IDs or signed links.
+		const resource = options.url.split("?")[0].endsWith("/markdown") ? "markdown"
+			: options.url.includes("/blocks/") ? "blocks" : options.url.includes("/databases/") ? "database" : "page";
+		try {
+			const response = await notionRequest(this.plugin, options, this.background);
+			this.log.debug("request." + resource, {method: options.method, status: response.status, ms: Date.now() - start});
+			return response;
+		} catch (error) {
+			this.log.debug("request." + resource, {method: options.method, networkError: true, ms: Date.now() - start});
+			return this.handleRequestError(error, context);
+		}
 	}
 }

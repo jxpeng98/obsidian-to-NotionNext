@@ -12,9 +12,22 @@ description: Common issues and solutions for the Obsidian to NotionNext plugin
 **Possible causes and solutions:**
 
 - **Auto sync not enabled**: Ensure auto sync is enabled in plugin settings under General Settings
-- **No NotionID in frontmatter**: Verify the document has a NotionID field (e.g., `NotionID-blog: abc123`) in its frontmatter. Auto sync only works for documents that have been manually synced at least once
+- **Check the destination.** Add a configured database abbreviation to the auto-sync key (default `autosync-database`) in frontmatter. A new note can sync without a NotionID.
 - **Invalid database configuration**: Check that your database configuration is valid and the API credentials are correct
 - **Console errors**: Look for errors in the developer console (`Ctrl+Shift+I` / `Cmd+Option+I`)
+
+### Why does sync slow down when Obsidian is minimized?
+
+The auto-sync delay controls how long to wait after the last edit. Obsidian may deliver a file event late while the window is hidden. If the file was modified during the current hidden interval and within the last 60 seconds, the plugin counts the elapsed time toward the delay. Older, invalid or future timestamps get the full delay from event delivery. Overdue queued edits can start when the window becomes visible again.
+
+Enable detailed debug logs as described below, then filter for `[NotionNext]` and `timing`. Only stages lasting at least one second produce timing records.
+
+- `mtimeAge` measures the age of a recent file timestamp at event delivery. Copy and sync tools can preserve timestamps, so this only estimates delivery lag.
+- `timer` and `lock` measure extra time waiting for a callback or a file lock after the deadline. `read` measures the first read of the note. `payload` measures preparation of the outgoing body. If Obsidian reports another edit while the read is pending, the plugin skips the older revision and reads again when the latest edit is due.
+- `request` includes the time the host takes to return a result. If only `read` is slow, shortening the auto-sync delay won't make that read faster.
+- `checkpoint` measures the total wait for one state update. `stateQueue` measures the wait from the first update in a batch until processing starts. `stateWrite` covers merging and saving a batch. Several notes can share one save, and queue and write times may overlap.
+- `frontmatter` and `verify` cover note properties and the final read. These steps may still be running after Notion shows the new text. Let the current sync finish before retrying.
+- `sync` includes the stages during execution and excludes the initial wait to start. All timings include time waiting for Obsidian to resume execution. Avoid adding a total to its component stages.
 
 ### Sync too frequent?
 
@@ -23,21 +36,23 @@ If auto sync is triggering too often while you're editing:
 - **Increase the delay**: Go to plugin settings and increase the "Auto Sync Delay" value (default is 5 seconds)
 - **Understanding the delay**: The delay timer resets each time you make an edit, so sync only triggers after you stop editing for the configured duration
 
-### Missing notifications?
+### How can I reduce notifications?
 
-If you're not seeing sync notifications:
+In **Notifications and diagnostics**, choose whether to show successful manual and automatic syncs separately. These switches do not change how often the plugin syncs.
 
-- **Notification duration**: Notifications appear for 3-6 seconds and then automatically disappear
-- **Check console logs**: Open the developer console (`Ctrl+Shift+I` / `Cmd+Option+I`) to view detailed sync information
-- **Multiple syncs**: When syncing to multiple databases, you'll see a notification for the multi-database sync plus individual result notifications
+- Manual sharing shows one confirmation by default. Automatic success notices are off by default. When enabled, the same success for a note appears at most once every 30 seconds.
+- One result covers all databases for the note. Clipboard and single-file warnings appear in that result. Recovered Markdown warnings go to detailed logs only.
+- Errors and actionable warnings still appear. An identical automatic issue is muted for 60 seconds. A different issue, a failure after recovery or a manual retry can notify immediately.
 
-### Auto sync skipped for new documents
+### How do I trace a sync in DevTools?
 
-If you see the message "⚠️ Auto sync skipped: This document has not been synced to Notion, please upload manually first":
+Turn on **Detailed debug logs**. Open the Console with `Ctrl+Shift+I` or `Cmd+Option+I`, enable **Verbose**, and filter for `[NotionNext]`. Reproduce the issue and find the `target` entry with the note name and database alias. Filter by its number (for example `#42`) to see the payload type, requests and outcome. Shared queue and storage timings may have no operation number.
 
-- **First sync required**: This is expected behavior. Auto sync only works for documents that already have a NotionID
-- **Solution**: Use the command palette (`Ctrl/Cmd + P`) and select "Share to NotionNext" to perform the first manual sync
-- **After manual sync**: Once the document has a NotionID in its frontmatter, auto sync will work automatically
+By default, only warnings and errors are logged. Look for the stage, reason and available HTTP status, API code or request ID. Hide note names and aliases before sharing logs. Turn off detailed logging after troubleshooting.
+
+### Incremental sync paused
+
+Save both copies and the sync state files, then follow the [conflict recovery steps](./04-sync.md#when-notion-has-newer-edits). For access errors, check the database ID, data source ID and integration permissions.
 
 ## General Sync Issues
 
@@ -56,7 +71,7 @@ If you see error messages during sync:
 When syncing to multiple databases:
 
 - **Partial failures**: If one database fails, others will still continue syncing
-- **Individual notifications**: Each database sync shows its own result notification
+- The combined notice identifies failed targets and their reasons.
 - **Check frontmatter**: Verify all NotionID fields are present and correct (e.g., `NotionID-blog`, `NotionID-portfolio`)
 
 ## Getting Help
@@ -68,7 +83,7 @@ You can find the error logs in Obsidian by going to developer tools (`Ctrl+Shift
 ### What to include in bug reports:
 
 1. **Error messages**: Copy the exact error message from notifications or console
-2. **Console logs**: Include relevant logs from the developer console (look for `[AutoSync]`, `[Settings]`, or `[Plugin]` prefixes)
+2. Include relevant `[NotionNext]` logs after hiding note names and aliases.
 3. **Steps to reproduce**: Describe what you were doing when the issue occurred
 4. **Configuration**: Mention which database format you're using (NotionNext, General, or Custom)
 5. **Settings**: Note if auto sync is enabled and what delay is configured
